@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Say It!">
+<meta name="theme-color" content="#f472b6">
+<link rel="manifest" href="manifest.json">
+<title>Say It! – English Review</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Comic Sans MS","Chalkboard SE","Segoe UI",sans-serif;background:linear-gradient(#e0f2fe,#fef3c7);min-height:100vh;color:#1e293b}
+  .wrap{max-width:860px;margin:0 auto;padding:16px}
+  h1{text-align:center;margin:8px 0;font-size:2.2rem;color:#9d174d}
+  .card{background:#fff;border-radius:28px;padding:22px;box-shadow:0 6px 20px rgba(0,0,0,.08)}
+  .menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+  .menu button{font:inherit;font-size:1.5rem;padding:30px 16px;border:none;border-radius:24px;cursor:pointer;color:#1e293b}
+  .menu span{display:block;font-size:3rem}
+  .m1{background:#fbcfe8}.m2{background:#bbf7d0}
+  .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:1.2rem}
+  .top button{font:inherit;border:none;background:#e2e8f0;border-radius:12px;padding:6px 14px;cursor:pointer}
+  .q{font-size:1.7rem;text-align:center;margin:8px 0 12px}
+  .pic{display:block;margin:0 auto 14px;max-width:100%;height:280px;border-radius:18px;object-fit:contain;background:#f8fafc}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .opt{font-size:1.6rem;font-weight:bold;text-align:center;background:#f1f5f9;border:4px solid #cbd5e1;border-radius:20px;padding:18px 8px;text-transform:uppercase}
+  .opt.right{background:#bbf7d0;border-color:#16a34a}
+  .opt.wrong{background:#fecaca;border-color:#dc2626}
+  .microw{text-align:center;margin-top:18px}
+  .mic{border:none;width:110px;height:110px;border-radius:50%;font-size:3rem;cursor:pointer;background:#f472b6;color:#fff;box-shadow:0 6px 0 #be185d}
+  .mic:active{transform:translateY(3px);box-shadow:0 3px 0 #be185d}
+  .mic.on{background:#ef4444;animation:pulse 1s infinite}
+  @keyframes pulse{50%{transform:scale(1.08)}}
+  .hint{margin-top:10px;font-size:1.2rem;color:#475569;min-height:1.6em}
+  .heard{font-size:1rem;color:#64748b;min-height:1.3em}
+  .fb{margin-top:12px;font-size:1.8rem;text-align:center;min-height:2.2em;font-weight:bold}
+  .fb.ok{color:#16a34a}.fb.no{color:#dc2626}
+  .big{font:inherit;font-size:1.4rem;border:none;border-radius:16px;padding:12px 24px;margin-top:12px;cursor:pointer;background:#38bdf8;color:#fff}
+  .stars{font-size:3rem;text-align:center}
+  .center{text-align:center}
+  .warn{background:#fff7ed;border:2px dashed #fb923c;border-radius:16px;padding:12px;margin-bottom:14px;display:none}
+  .small{border:none;background:#38bdf8;color:#fff;border-radius:50%;width:46px;height:46px;font-size:1.3rem;cursor:pointer;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎤 Say It!</h1>
+  <div id="app" class="card"></div>
+</div>
+
+<script src="topics.js"></script>
+<script>
+// Answer words the microphone listens for: the full answer, its words that differ
+// from the other options (e.g. "park" for "park map"), plus the topic's extra keys.
+function keysFor(t, o){
+  const common = t.options.map(x=>x.split(" ")).reduce((a,b)=>a.filter(w=>b.includes(w)));
+  const own = o.split(" ").filter(w=>!common.includes(w));
+  return [o, own.join(" "), ...((t.keys||{})[o]||[])].filter(Boolean);
+}
+// ---------- SPEECH ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let voice = null;
+function pickVoice(){
+  const vs = speechSynthesis.getVoices();
+  voice = vs.find(v=>v.lang==="en-US" && /Samantha|Google US|Aria|Jenny|Allison/i.test(v.name))
+       || vs.find(v=>v.lang==="en-US") || null;
+}
+if ("speechSynthesis" in window){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(text){
+  return new Promise(res=>{
+    if(!("speechSynthesis" in window)) return res();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang="en-US"; u.rate=0.85; if(voice) u.voice=voice;
+    u.onend=res; u.onerror=res;
+    speechSynthesis.speak(u);
+  });
+}
+
+// ---------- GAME ----------
+let S = null; // state
+const $app = document.getElementById("app");
+const shuffle = a => a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+
+function menu(){
+  speechSynthesis && speechSynthesis.cancel();
+  $app.innerHTML = `
+    <div class="warn" id="warn">⚠️ This browser cannot hear your voice. Please open this page in <b>Google Chrome</b> or <b>Safari</b> and allow the microphone.</div>
+    <p class="center" style="font-size:1.3rem">Look at the picture. Say your answer out loud! 🗣️</p>
+    <div class="menu">${TOPICS.map((t,i)=>`<button style="background:${t.color||"#e0e7ff"}" onclick="start(${i})"><span>${t.icon||"⭐"}</span>${t.title}</button>`).join("")}
+    </div>`;
+  if(!SR) document.getElementById("warn").style.display="block";
+}
+
+function start(kind){
+  const T = TOPICS[kind];
+  const qs = shuffle(T.items).map(p=>{
+    const wrong = shuffle(T.options.filter(a=>a!==p.answer))[0];
+    return {...p, img:`images/${T.id}/${p.img}`, q: p.q || T.question, options: shuffle([p.answer, wrong])};
+  });
+  S = {kind, qs, i:0, score:0, firstTry:true, retry:[], total:qs.length};
+  show();
+}
+
+function show(){
+  const it = S.qs[S.i];
+  S.firstTry = true;
+  $app.innerHTML = `
+    <div class="top"><button onclick="menu()">🏠 Home</button><span>Question ${S.i+1} / ${S.qs.length} &nbsp; ⭐ ${S.score}</span></div>
+    <div class="q">${it.q} <button class="small" onclick="readQ()" title="Listen">🔊</button></div>
+    <img class="pic" src="${it.img}" alt="">
+    <div class="opts">${it.options.map(o=>`<div class="opt" data-o="${o}">${o}</div>`).join("")}</div>
+    <div class="microw">
+      <button class="mic" id="mic" onclick="listen()">🎤</button>
+      <div class="hint" id="hint">Tap the microphone and say your answer.</div>
+      <div class="heard" id="heard"></div>
+    </div>
+    <div class="fb" id="fb"></div>`;
+  readQ();
+}
+function readQ(){
+  const it = S.qs[S.i];
+  return say(`${it.q} Is it ${it.options[0]}, or ${it.options[1]}?`);
+}
+
+let rec = null, busy = false;
+function listen(){
+  if(!SR){ document.getElementById("hint").textContent="Please use Google Chrome or Safari."; return; }
+  if(busy) return;
+  speechSynthesis.cancel();
+  busy = true;
+  if(!rec){ // create the recognizer once and reuse it for every question
+    rec = new SR();
+    rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 5; rec.continuous = false;
+  }
+  const mic = document.getElementById("mic"), hint = document.getElementById("hint");
+  mic.classList.add("on"); hint.textContent = "I'm listening... 👂";
+  let got = false;
+  rec.onresult = e => {
+    got = true;
+    const alts = [...e.results[0]].map(a=>a.transcript.toLowerCase());
+    document.getElementById("heard").textContent = `I heard: "${alts[0]}"`;
+    judge(alts);
+  };
+  rec.onerror = e => {
+    if(e.error==="not-allowed"||e.error==="service-not-allowed")
+      hint.textContent = "Please allow the microphone, then tap 🎤 again.";
+  };
+  rec.onend = () => {
+    busy = false; mic.classList.remove("on");
+    if(!got && hint.textContent.startsWith("I'm listening")){
+      hint.textContent = "I didn't hear you. Tap 🎤 and say it again!";
+      say("I didn't hear you. Please say it again.");
+    }
+  };
+  rec.start();
+}
+
+// Pronunciation is accepted when a heard word is at least 80% similar to the answer word.
+const PASS = 0.8;
+function sim(a,b){
+  const m=a.length,n=b.length; if(!m||!n) return 0;
+  const d=Array.from({length:m+1},(_,i)=>[i,...Array(n).fill(0)]);
+  for(let j=1;j<=n;j++) d[0][j]=j;
+  for(let i=1;i<=m;i++) for(let j=1;j<=n;j++)
+    d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return 1-d[m][n]/Math.max(m,n);
+}
+function bestSim(alts, option){
+  let best=0;
+  for(const t of alts){
+    const words=t.replace(/[^a-z ]/g," ").split(/\s+/).filter(Boolean);
+    const joined=words.join("");
+    for(const k of keysFor(TOPICS[S.kind], option)){
+      const kk=k.replace(/ /g,"");
+      best=Math.max(best, sim(joined,kk));
+      for(let i=0;i<words.length;i++){
+        best=Math.max(best, sim(words[i],kk));
+        if(i+1<words.length) best=Math.max(best, sim(words[i]+words[i+1],kk));
+      }
+    }
+  }
+  return best;
+}
+function matchOption(alts, options){
+  const [a,b]=options, sa=bestSim(alts,a), sb=bestSim(alts,b);
+  if(sa>=PASS && sa>sb) return a;
+  if(sb>=PASS && sb>sa) return b;
+  return null; // not clear enough
+}
+
+async function judge(alts){
+  const it = S.qs[S.i];
+  const pick = matchOption(alts, it.options);
+  const hint = document.getElementById("hint"), fb = document.getElementById("fb");
+  if(!pick){
+    hint.textContent = "Hmm, I'm not sure. Tap 🎤 and say one of the two answers.";
+    say("Hmm, I'm not sure what you said. Please say it again.");
+    return;
+  }
+  const el = document.querySelector(`.opt[data-o="${pick}"]`);
+  document.querySelectorAll(".opt").forEach(x=>x.classList.remove("right","wrong"));
+  if(pick===it.answer){
+    el.classList.add("right");
+    if(S.firstTry) S.score++;
+    fb.className="fb ok"; fb.textContent="🎉 Correct! Great job!";
+    document.getElementById("mic").disabled = true;
+    hint.textContent = "";
+    await say(`Correct! ${it.answer}. Great job!`);
+    next();
+  } else {
+    el.classList.add("wrong");
+    if(S.firstTry){ S.firstTry=false; S.retry.push(it); }
+    fb.className="fb no"; fb.textContent="❌ Oops, that's not right. Try again!";
+    hint.textContent = "Tap 🎤 and try again.";
+    await say("Oops, that's not right. Try again!");
+  }
+}
+
+function next(){
+  S.i++;
+  if(S.i < S.qs.length) return show();
+  if(S.retry.length){
+    // Play again the ones missed the first time
+    S.qs = S.qs.concat(shuffle(S.retry).map(r=>({...r, options: shuffle(r.options)})));
+    S.retry = [];
+    $app.innerHTML = `<div class="center"><div class="stars">💪</div>
+      <p style="font-size:1.5rem">Let's practice the tricky ones again!</p>
+      <button class="big" onclick="show()">Let's go! ▶️</button></div>`;
+    say("Let's practice the tricky ones again!");
+    return;
+  }
+  const need = Math.ceil(S.total * 0.8);
+  const passed = S.score >= need;
+  const stars = Math.max(1, Math.round(S.score / S.total * 5));
+  $app.innerHTML = `<div class="center">
+    <div class="stars">${passed ? "🏆 " + "⭐".repeat(stars) : "💪"}</div>
+    <p style="font-size:1.6rem">You got ${S.score} out of ${S.total} on the first try!</p>
+    <p style="font-size:1.6rem;font-weight:bold;color:${passed?"#16a34a":"#dc2626"}">
+      ${passed ? "You passed! 🎉" : `You need ${need} to pass. Let's try again!`}</p>
+    <button class="big" onclick="start(${S.kind})">Play again 🔁</button>
+    <button class="big" style="background:#f472b6" onclick="menu()">Home 🏠</button></div>`;
+  say(passed
+    ? `Awesome! You got ${S.score} out of ${S.total}. You passed! Congratulations!`
+    : `You got ${S.score} out of ${S.total}. You need ${need} to pass. Let's try again!`);
+}
+
+menu();
+</script>
+</body>
+</html>

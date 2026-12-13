@@ -39,6 +39,8 @@
   .big{font:inherit;font-size:1.4rem;border:none;border-radius:16px;padding:12px 24px;margin-top:12px;cursor:pointer;background:#38bdf8;color:#fff}
   .stars{font-size:3rem;text-align:center}
   .center{text-align:center}
+  .voice{text-align:center;margin-top:20px;font-size:1.1rem}
+  .voice select{font:inherit;max-width:60%;padding:6px 10px;border-radius:12px;border:2px solid #cbd5e1;margin:0 8px}
   .warn{background:#fff7ed;border:2px dashed #fb923c;border-radius:16px;padding:12px;margin-bottom:14px;display:none}
   .small{border:none;background:#38bdf8;color:#fff;border-radius:50%;width:46px;height:46px;font-size:1.3rem;cursor:pointer;vertical-align:middle}
 </style>
@@ -61,18 +63,32 @@ function keysFor(t, o){
 // ---------- SPEECH ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let voice = null;
-function pickVoice(){
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find(v=>v.lang==="en-US" && /Samantha|Google US|Aria|Jenny|Allison/i.test(v.name))
-       || vs.find(v=>v.lang==="en-US") || null;
+// Clearest American voices first; the built-in "compact" voices sound muffled.
+const VOICES = [/\((Premium|Enhanced)\)|Natural/i, /^Google US English/i, /^(Ava|Allison|Susan|Zoe|Evan|Nathan)\b/i, /Aria|Jenny/i, /^Samantha/i];
+// Joke and robot voices that are no use for learning.
+const NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Wobble|Fred|Good News|Jester|Junior|Kathy|Organ|Ralph|Superstar|Trinoids|Whisper|Zarvox|Grandma|Grandpa|Eddy|Flo|Reed|Rocko|Sandy|Shelley)\b/i;
+function usVoices(){
+  return speechSynthesis.getVoices().filter(v=>v.lang.replace("_","-")==="en-US" && !NOVELTY.test(v.name));
 }
-if ("speechSynthesis" in window){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function pickVoice(){
+  const us = usVoices(), saved = localStorage.getItem("voice");
+  voice = us.find(v=>v.name===saved) || VOICES.map(re=>us.find(v=>re.test(v.name))).find(Boolean) || us[0] || null;
+  fillVoices();
+}
+function fillVoices(){
+  const sel = document.getElementById("voice");
+  if(!sel) return;
+  sel.innerHTML = "";
+  usVoices().forEach(v=>sel.add(new Option(v.name, v.name, false, !!voice && v.name===voice.name)));
+}
+function testVoice(){ say("Hello! Where is the cat? The cat is in the box."); }
+function setVoice(name){ localStorage.setItem("voice", name); pickVoice(); testVoice(); }
 function say(text){
   return new Promise(res=>{
     if(!("speechSynthesis" in window)) return res();
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang="en-US"; u.rate=0.85; if(voice) u.voice=voice;
+    u.lang="en-US"; u.rate=0.72; if(voice) u.voice=voice;
     u.onend=res; u.onerror=res;
     speechSynthesis.speak(u);
   });
@@ -89,14 +105,19 @@ function menu(){
     <div class="warn" id="warn">⚠️ This browser cannot hear your voice. Please open this page in <b>Google Chrome</b> or <b>Safari</b> and allow the microphone.</div>
     <p class="center" style="font-size:1.3rem">Look at the picture. Say your answer out loud! 🗣️</p>
     <div class="menu">${TOPICS.map((t,i)=>`<button style="background:${t.color||"#e0e7ff"}" onclick="start(${i})"><span>${t.icon||"⭐"}</span>${t.title}</button>`).join("")}
-    </div>`;
+    </div>
+    <div class="voice">🗣️ Voice:
+      <select id="voice" onchange="setVoice(this.value)"></select>
+      <button class="small" onclick="testVoice()" title="Listen">🔊</button></div>`;
+  fillVoices();
   if(!SR) document.getElementById("warn").style.display="block";
 }
 
 function start(kind){
   const T = TOPICS[kind];
   const qs = shuffle(T.items).map(p=>{
-    const wrong = shuffle(T.options.filter(a=>a!==p.answer))[0];
+    const clash = a => (T.avoid||[]).some(g=>g.includes(a) && g.includes(p.answer));
+    const wrong = shuffle(T.options.filter(a=>a!==p.answer && !clash(a)))[0];
     return {...p, img:`images/${T.id}/${p.img}`, q: p.q || T.question, options: shuffle([p.answer, wrong])};
   });
   S = {kind, qs, i:0, score:0, firstTry:true, retry:[], total:qs.length};
@@ -121,7 +142,7 @@ function show(){
 }
 function readQ(){
   const it = S.qs[S.i];
-  return say(`${it.q} Is it ${it.options[0]}, or ${it.options[1]}?`);
+  return say(`${it.q.replace("___","blank")} Is it ${it.options[0]}, or ${it.options[1]}?`);
 }
 
 let rec = null, busy = false;
@@ -247,6 +268,7 @@ function next(){
 }
 
 menu();
+if ("speechSynthesis" in window){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 </script>
 </body>
 </html>

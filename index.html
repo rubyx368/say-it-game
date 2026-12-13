@@ -228,7 +228,7 @@ async function judge(alts){
     fb.className="fb ok"; fb.textContent="🎉 Correct! Great job!";
     document.getElementById("mic").disabled = true;
     hint.textContent = "";
-    await say(`Correct! ${it.answer}. Great job!`);
+    await say(`Correct! ${it.q.includes("___") ? it.q.replace("___", it.answer) : it.answer + "."} Great job!`);
     next();
   } else {
     el.classList.add("wrong");
